@@ -38,7 +38,8 @@ namespace YgpPlaytimeSync
             "if(!src||src.indexOf('data:')===0)continue;" +
             "if(alt.indexOf(user)>=0||/avatar/i.test(src)||/avatar/i.test(String(im.className||''))){out.avatar=abs(src);break;}" +
             "}" +
-            "var recentRe=/recent|played|jogad|reciente|jugad|activity|atividade|actividad/i;" +
+            "var recentRe=/recently|recent|reciente|activity|atividade|actividad/i;" +
+            "var skipRe=/most\\s+played|mais\\s+jogad|m[aá]s\\s+jugad|favorite|favorit|all\\s+games|todos\\s+os\\s+jogos/i;" +
             "var nodes=document.querySelectorAll('h1,h2,h3,h4,a[href*=\"/games/\"]');" +
             "var inRecent=false;" +
             "for(var j=0;j<nodes.length;j++){" +
@@ -55,7 +56,7 @@ namespace YgpPlaytimeSync
             "}else{" +
             "var text=(n.innerText||'').trim();" +
             "if(out.headings.length<15)out.headings.push(text.substring(0,60));" +
-            "inRecent=recentRe.test(text);" +
+            "inRecent=recentRe.test(text)&&!skipRe.test(text);" +
             "}" +
             "}" +
             "return JSON.stringify(out);" +

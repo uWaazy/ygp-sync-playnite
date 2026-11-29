@@ -1,4 +1,4 @@
-﻿param([string]$Version = "")
+param([string]$Version = "")
 
 $ErrorActionPreference = "Stop"
 $env:VSLANG = "1033"
@@ -43,9 +43,9 @@ try {
         }
     }
     Update-VersionInFile $yamlPath '(?m)^(Version:\s*)\S+' ('${1}' + $Version)
-    Update-VersionInFile (Join-Path $Root "README.md") '(badge/version-)[0-9][0-9.]*(--)' ('${1}' + $Version + '${2}')
-    Update-VersionInFile (Join-Path $Root "README.pt-BR.md") '(badge/vers%C3%A3o-)[0-9][0-9.]*(--)' ('${1}' + $Version + '${2}')
-    Update-VersionInFile (Join-Path $Root "README.es.md") '(badge/versi%C3%B3n-)[0-9][0-9.]*(--)' ('${1}' + $Version + '${2}')
+    Update-VersionInFile (Join-Path $Root "README.md") '(badge/version-)[0-9][0-9.]*(-)' ('${1}' + $Version + '${2}')
+    Update-VersionInFile (Join-Path $Root "README.pt-BR.md") '(badge/vers%C3%A3o-)[0-9][0-9.]*(-)' ('${1}' + $Version + '${2}')
+    Update-VersionInFile (Join-Path $Root "README.es.md") '(badge/versi%C3%B3n-)[0-9][0-9.]*(-)' ('${1}' + $Version + '${2}')
 
     # Store manifest (store\InstallerManifest.yaml): version, release date and .pext download link of the newest entry.
     $manifestPath = Join-Path $Root "store\InstallerManifest.yaml"

@@ -1,7 +1,7 @@
 Id: 3f5a006a-a508-4be7-b83d-05e30830abe3
-Name: Your Gamer Profile Sync (Beta)
+Name: Your Gamer Profile Sync
 Author: uWaazy
-Version: 0.5.5
+Version: 0.5.6
 Module: YgpPlaytimeSync.dll
 Type: GenericPlugin
 Icon: Resources/pluginicon.png
@@ -14,5 +14,5 @@ Links:
     Url: https://github.com/uWaazy/ygp-sync-playnite/blob/main/README.md
   - Name: Ko-fi (Tips and Donations)
     Url: https://ko-fi.com/uwaazy
-Description: BETA - Sync your Playnite playtime with your Your Gamer Profile account. Updates hours automatically, keeps your recent games on top and can mark games as completed after N days without playing. Unofficial. Requires a Your Gamer Profile account.
+Description: Sync your Playnite playtime with your Your Gamer Profile account. Updates hours automatically, keeps your recent games on top and can mark games as completed after N days without playing. Unofficial. Requires a Your Gamer Profile account.
 RequiredApiVersion: 5.0.0

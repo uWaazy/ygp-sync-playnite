@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
@@ -48,11 +48,34 @@ namespace YgpPlaytimeSync
             _mainPanel = new StackPanel { Margin = new Thickness(15) };
             Content = new ScrollViewer { Content = _mainPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
-            // O GIF só anima enquanto a tela está visível.
-            Unloaded += (s, e) => StopAvatarAnimation();
-            Loaded += (s, e) => StartAvatarAnimation();
+            Unloaded += (s, e) =>
+            {
+                StopAvatarAnimation();
+                _plugin.SyncStateChanged -= OnSyncStateChanged;
+            };
+            Loaded += (s, e) =>
+            {
+                StartAvatarAnimation();
+                _plugin.SyncStateChanged -= OnSyncStateChanged;
+                _plugin.SyncStateChanged += OnSyncStateChanged;
+                UpdateQueueCounts();
+                UpdateAccountUI();
+            };
 
             BuildUI();
+        }
+
+        private void OnSyncStateChanged()
+        {
+            try
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    UpdateQueueCounts();
+                    UpdateAccountUI();
+                }));
+            }
+            catch { }
         }
 
         private static Thickness ButtonPadding { get { return new Thickness(15, 6, 15, 6); } }
@@ -226,6 +249,30 @@ namespace YgpPlaytimeSync
 
             AddCheckBox(L.T("opt.libFill"), L.T("opt.libFill.desc"),
                 _settings.LibrarySyncFillOnly, v => _settings.LibrarySyncFillOnly = v);
+
+            Button syncUninstalledButton = null;
+            AddCheckBox(L.T("opt.syncUninstalled"), L.T("opt.syncUninstalled.desc"),
+                _settings.SyncUninstalledGames,
+                v =>
+                {
+                    _settings.SyncUninstalledGames = v;
+                    if (syncUninstalledButton != null) syncUninstalledButton.IsEnabled = v;
+                });
+
+            syncUninstalledButton = new Button
+            {
+                Content = L.T("btn.syncUninstalledNow"),
+                Padding = ButtonPadding,
+                Margin = new Thickness(20, 2, 0, 8),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                IsEnabled = _settings.SyncUninstalledGames
+            };
+            syncUninstalledButton.Click += (s, e) =>
+            {
+                _plugin.SyncLibraryWithProgress(null);
+                UpdateQueueCounts();
+            };
+            _mainPanel.Children.Add(syncUninstalledButton);
 
             AddCheckBox(L.T("opt.updates"), L.T("opt.updates.desc"),
                 _settings.CheckForUpdates, v => _settings.CheckForUpdates = v);
@@ -450,30 +497,6 @@ namespace YgpPlaytimeSync
 
             var diagPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 15) };
 
-            var learnButton = new Button
-            {
-                Content = L.T("btn.learn"),
-                Padding = ButtonPadding,
-                Margin = new Thickness(0, 0, 10, 5)
-            };
-            learnButton.Click += async (s, e) =>
-            {
-                var go = MessageBox.Show(L.T("learn.confirm"), L.T("title.learn"), MessageBoxButton.OKCancel, MessageBoxImage.Information);
-                if (go != MessageBoxResult.OK) return;
-
-                learnButton.IsEnabled = false;
-                try
-                {
-                    var text = await _plugin.LearnFromSiteAsync();
-                    MessageBox.Show(text, L.T("title.learn"), MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-                finally
-                {
-                    learnButton.IsEnabled = true;
-                }
-            };
-            diagPanel.Children.Add(learnButton);
-
             var diagButton = new Button
             {
                 Content = L.T("btn.diag"),
@@ -545,21 +568,6 @@ namespace YgpPlaytimeSync
                 FontSize = 20,
                 FontWeight = FontWeights.Bold,
                 VerticalAlignment = VerticalAlignment.Center
-            });
-            titleRow.Children.Add(new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(6, 1, 6, 1),
-                Margin = new Thickness(8, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new TextBlock
-                {
-                    Text = L.T("beta"),
-                    FontSize = 10,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = Brushes.Black
-                }
             });
 
             var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -858,9 +866,19 @@ namespace YgpPlaytimeSync
             _syncedText.Text = L.T("q.synced", _plugin.SyncedSessionCount);
             if (_summaryText != null)
             {
-                _summaryText.Text = string.IsNullOrEmpty(_plugin.LastSyncSummary)
-                    ? L.T("q.noRun")
-                    : L.T("q.lastRun", _plugin.LastSyncSummary);
+                var live = _plugin.ActiveSyncProgress;
+                if (!string.IsNullOrEmpty(live))
+                {
+                    _summaryText.Text = live;
+                    _summaryText.Foreground = Brushes.DeepSkyBlue;
+                }
+                else
+                {
+                    _summaryText.Text = string.IsNullOrEmpty(_plugin.LastSyncSummary)
+                        ? L.T("q.noRun")
+                        : L.T("q.lastRun", _plugin.LastSyncSummary);
+                    _summaryText.Foreground = Brushes.Gray;
+                }
             }
         }
 

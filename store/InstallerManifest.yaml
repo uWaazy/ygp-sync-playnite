@@ -2,12 +2,12 @@
 AddonId: 3f5a006a-a508-4be7-b83d-05e30830abe3
 
 Packages:
-  - Version: 0.5.5
+  - Version: 0.5.6
     RequiredApiVersion: 5.0.0
-    ReleaseDate: 2026-11-16
-    PackageUrl: https://github.com/uWaazy/ygp-sync-playnite/releases/download/v0.5.5/ygp-playtime-sync-v0.5.5.pext
+    ReleaseDate: 2026-11-29
+    PackageUrl: https://github.com/uWaazy/ygp-sync-playnite/releases/download/v0.5.6/ygp-playtime-sync-v0.5.6.pext
     Changelog:
-      - First public beta release.
-      - Added Creator Profile card and language selection.
-      - Added automatic completion date and recent games synchronization.
-      - Reorganized the game's context menu.
+      - Added optional uninstalled games sync with a direct full-library sync button in settings.
+      - Reorganized the game right-click context menu into submenus with separators.
+      - Added live background sync progress and automatic status refresh in settings.
+      - Improved title matching, stopped repeated retries for unfound games, added clean exit cancellation, and removed Beta labels.

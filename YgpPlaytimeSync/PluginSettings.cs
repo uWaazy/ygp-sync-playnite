@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using Playnite.SDK;
@@ -50,6 +50,8 @@ namespace YgpPlaytimeSync
         /// <summary>Na sincronização da biblioteca inteira, só preenche status e nota que estão vazios no site (não sobrescreve o que você já ajustou lá).</summary>
         public bool LibrarySyncFillOnly { get; set; } = true;
 
+        public bool SyncUninstalledGames { get; set; } = false;
+
         /// <summary>Avisa quando existe uma versão nova do plugin no GitHub (consulta anônima, uma vez por abertura do Playnite).</summary>
         public bool CheckForUpdates { get; set; } = true;
 
@@ -91,10 +93,6 @@ namespace YgpPlaytimeSync
 
         /// <summary>Nomes de jogos/aplicativos que nunca devem ser enviados (separados por vírgula).</summary>
         public string IgnoredGameNames { get; set; } = "Wallpaper Engine";
-
-        // --- Rota de edição aprendida no "modo captura" (ver botão Aprender rotas do site) ---
-        public string LearnedUpdateProcedure { get; set; } = "";
-        public string LearnedUpdateTemplate { get; set; } = "";
 
         // --- Rota de busca descoberta automaticamente no site (preenchida pelo plugin) ---
         public string SearchProcedure { get; set; } = "sync.searchGames";

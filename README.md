@@ -4,8 +4,7 @@
 
 **Send your Playnite playtime to your [Your Gamer Profile](https://yourgamerprofile.com/) account, automatically.**
 
-![Status](https://img.shields.io/badge/status-beta-orange)
-![Version](https://img.shields.io/badge/version-0.5.5--beta-blue)
+![Version](https://img.shields.io/badge/version-0.5.6-blue)
 ![Playnite](https://img.shields.io/badge/Playnite-10.x-5b8def)
 ![Languages](https://img.shields.io/badge/UI-English%20%7C%20Portugu%C3%AAs%20%7C%20Espa%C3%B1ol-green)
 
@@ -13,9 +12,13 @@ English · [Português (Brasil)](README.pt-BR.md) · [Español](README.es.md)
 
 </div>
 
-> **Beta.** This is the first public release. It works day to day, but expect rough edges and please report bugs (see [Reporting problems](#reporting-problems)).
->
-> **Unofficial project.** It is not affiliated with or endorsed by Your Gamer Profile (YGP).
+> **Unofficial project.** It is not affiliated with or endorsed by Your Gamer Profile (YGP). Please report bugs if you run into any (see [Reporting problems](#reporting-problems)).
+
+## Preview
+
+![Your Gamer Profile Sync context menu and theme integration](assets/preview-menu.png)
+
+![Your Gamer Profile Sync settings](assets/preview-settings.png)
 
 ## What it does
 
@@ -81,7 +84,7 @@ When a game has not been opened for that many days, the plugin sends your **last
 - You sign in on the official YGP site inside Playnite's embedded browser. The plugin **never sees your password**.
 - To act on your behalf, it keeps the site's **session cookie** in the plugin's settings on your computer. See [Privacy and security](#privacy-and-security).
 - Data goes only to `https://yourgamerprofile.com` over HTTPS. There is **no telemetry, analytics or third-party service**.
-- The **Diagnose site** and **Learn site routes** buttons (Advanced) are for troubleshooting. Diagnose sends many requests to the site, so only use it when something stops working.
+- The **Diagnose site** button (Advanced) is for troubleshooting. Diagnose sends many requests to the site, so only use it when something stops working.
 
 ## Privacy and security
 
@@ -95,7 +98,7 @@ What stays on your PC (in Playnite's `ExtensionsData` folder for this plugin): t
 - Review `ygp-diagnostico.txt` before attaching it to a bug report; it contains raw site responses.
 - **Disconnect** (in the settings) deletes the stored cookie.
 
-## Known limitations (beta)
+## Known limitations
 
 - The site's routes are not documented, so a YGP update can break syncing until the plugin is updated.
 - Game matching is strict on purpose (sequels and Mobile/Demo versions are not merged). Some games may need to be added manually on the site.
@@ -113,7 +116,7 @@ Open an [issue](https://github.com/uWaazy/ygp-sync-playnite/issues) and include:
 
 ## Roadmap
 
-- Wider testing during the beta
+- Ongoing improvements and stability updates
 - Fixes for whatever YGP changes on the site
 - Your feedback: suggestions are welcome in the issues
 
@@ -131,5 +134,11 @@ If Playnite is not installed in `%LOCALAPPDATA%\Playnite` (portable version), se
 
 ## Credits
 
-Built for [Playnite](https://playnite.link/). Thanks to everyone testing the beta.
+Built for [Playnite](https://playnite.link/). Thanks to everyone using and supporting the plugin.
+
+## More Playnite Projects by uWaazy
+
+- [Local Achievements](https://github.com/uWaazy/Local-Achievements-Playnite)
+- [Backloggd Sync](https://github.com/uWaazy/backloggd-sync-playnite)
+- [Dune Crimson (Desktop Theme)](https://github.com/uWaazy/dune-crimson)
 

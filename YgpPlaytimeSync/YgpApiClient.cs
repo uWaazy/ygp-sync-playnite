@@ -1382,299 +1382,12 @@ return out;";
 
         #endregion
 
-        #region Modo captura (aprender rotas reais do site)
-
-        private string _captureJson = "";
-
-        private const string CaptureHookScript = @"
-(function(){
-  if (window.__ygpHooked) return 'ok';
-  window.__ygpHooked = true; window.__ygpLog = window.__ygpLog || [];
-  function keep(u){ return u.indexOf('/trpc/')>=0 || (u.indexOf('/api/')>=0 && u.indexOf('/api/auth')<0); }
-  function rec(e){ try{ var l=window.__ygpLog; l.push(e); if(l.length>300) l.shift(); }catch(x){} }
-  var of=window.fetch;
-  if(of){ window.fetch=function(input,init){
-    var url=(typeof input==='string')?input:((input&&input.url)||'');
-    var method=(init&&init.method)||(input&&input.method)||'GET';
-    var body=(init&&typeof init.body==='string')?init.body:'';
-    var p=of.apply(this,arguments);
-    if(keep(url)){ p.then(function(r){ try{ r.clone().text().then(function(t){ rec({u:url,m:method,b:body.substring(0,4000),s:r.status,r:t.substring(0,8000)}); }); }catch(x){} }).catch(function(){}); }
-    return p; }; }
-  var xo=XMLHttpRequest.prototype.open, xs=XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.open=function(m,u){ this.__ygp={m:m,u:String(u)}; return xo.apply(this,arguments); };
-  XMLHttpRequest.prototype.send=function(b){ var self=this; try{ if(this.__ygp&&keep(this.__ygp.u)){ this.addEventListener('loadend',function(){ rec({u:self.__ygp.u,m:self.__ygp.m,b:(typeof b==='string'?b:'').substring(0,4000),s:self.status,r:(self.responseText||'').substring(0,8000)}); }); } }catch(x){} return xs.apply(this,arguments); };
-  return 'hooked';
-})();";
-
-        private string RunCaptureDialog()
-        {
-            _captureJson = "";
-
-            var webViewSettings = new WebViewSettings
-            {
-                WindowWidth = 1150,
-                WindowHeight = 800,
-                JavaScriptEnabled = true
-            };
-
-            using (var view = _playniteApi.WebViews.CreateView(webViewSettings))
-            {
-                var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
-                timer.Tick += (s, e) =>
-                {
-                    try
-                    {
-                        view.EvaluateScriptAsync(CaptureHookScript);
-
-                        var read = view.EvaluateScriptAsync("JSON.stringify(window.__ygpLog||[])");
-                        read.ContinueWith(t =>
-                        {
-                            try
-                            {
-                                dynamic r = t.Result;
-                                string text = r?.Result as string;
-                                if (!string.IsNullOrEmpty(text) && text.Length > 2) _captureJson = text;
-                            }
-                            catch { }
-                        });
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.Debug($"[YGP] Captura: {ex.Message}");
-                    }
-                };
-
-                view.Navigate(BaseUrl + "/");
-                timer.Start();
-                view.OpenDialog();
-                timer.Stop();
-            }
-
-            return _captureJson;
-        }
-
-        private class CapturedCall
-        {
-            public string Proc;
-            public bool Mutation;
-            public JToken Input;
-            public int Status;
-            public string Response;
-        }
-
         private static JToken TryParse(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) return null;
             try { return JToken.Parse(text); }
             catch { return null; }
         }
-
-        private static List<CapturedCall> ParseCapture(string json)
-        {
-            var calls = new List<CapturedCall>();
-            var arr = TryParse(json) as JArray;
-            if (arr == null) return calls;
-
-            foreach (var e in arr.OfType<JObject>())
-            {
-                var url = (string)e["u"] ?? "";
-                var method = ((string)e["m"] ?? "GET").ToUpperInvariant();
-                var body = (string)e["b"] ?? "";
-                var status = (int?)e["s"] ?? 0;
-                var resp = (string)e["r"] ?? "";
-
-                var idx = url.IndexOf("/trpc/", StringComparison.Ordinal);
-                if (idx < 0)
-                {
-                    calls.Add(new CapturedCall { Proc = "REST " + method + " " + Trim(url, 200), Mutation = method != "GET", Status = status, Response = resp, Input = TryParse(body) });
-                    continue;
-                }
-
-                var rest = url.Substring(idx + 6);
-                var q = rest.IndexOf('?');
-                var procPart = q >= 0 ? rest.Substring(0, q) : rest;
-                var procs = procPart.Split(',');
-
-                JToken inputs = null;
-                if (method == "GET" && q >= 0)
-                {
-                    var m = Regex.Match(rest.Substring(q), @"[?&]input=([^&]*)");
-                    if (m.Success) inputs = TryParse(Uri.UnescapeDataString(m.Groups[1].Value));
-                }
-                else
-                {
-                    inputs = TryParse(body);
-                }
-
-                var respArr = TryParse(resp) as JArray;
-                var inputObj = inputs as JObject;
-
-                for (int i = 0; i < procs.Length; i++)
-                {
-                    JToken input = inputObj != null ? inputObj[i.ToString()] : null;
-                    var inputAsObject = input as JObject;
-                    if (inputAsObject != null && inputAsObject["json"] != null && inputAsObject.Count <= 2) input = inputAsObject["json"];
-
-                    JToken one = (respArr != null && respArr.Count > i) ? respArr[i] : null;
-                    calls.Add(new CapturedCall
-                    {
-                        Proc = procs[i],
-                        Mutation = method != "GET",
-                        Input = input,
-                        Status = status,
-                        Response = one != null ? one.ToString(Formatting.None) : resp
-                    });
-                }
-            }
-
-            return calls;
-        }
-
-        private static JToken BuildSearchTemplate(JToken input)
-        {
-            var obj = input as JObject;
-            if (obj == null) return null;
-
-            var clone = (JObject)obj.DeepClone();
-
-            // prefere o campo que parece ser o texto digitado (search/query/q/term/name/title), mesmo vazio
-            foreach (var prop in clone.Properties().ToList())
-            {
-                var n = prop.Name.ToLowerInvariant();
-                if (prop.Value.Type == JTokenType.String && (n == "search" || n == "query" || n == "q" || n == "term" || n == "name" || n == "title"))
-                {
-                    clone[prop.Name] = "$Q";
-                    return clone;
-                }
-            }
-
-            foreach (var prop in clone.Properties().ToList())
-            {
-                if (prop.Value.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string)prop.Value))
-                {
-                    clone[prop.Name] = "$Q";
-                    return clone;
-                }
-            }
-            return null;
-        }
-
-        private static bool LooksLikeSearchCall(CapturedCall c)
-        {
-            var l = c.Proc.ToLowerInvariant();
-            if (l.Contains("search") || l.Contains("find") || l.Contains("lookup") || l.Contains("autocomplete") || l.Contains("suggest")) return true;
-
-            var obj = c.Input as JObject;
-            return obj != null && obj.Properties().Any(p =>
-            {
-                var n = p.Name.ToLowerInvariant();
-                return n == "query" || n == "q" || n == "search" || n == "term" || n == "searchterm" || n == "keyword" || n == "text";
-            });
-        }
-
-        /// <summary>
-        /// Abre o site numa janela, registra as chamadas que o PRÓPRIO site faz (busca de jogos, edição de horas)
-        /// e guarda as rotas reais. Tudo vai para o ygp-diagnostico.txt.
-        /// </summary>
-        public async Task<string> LearnFromSiteAsync()
-        {
-            if (!HasStoredCookies()) return L.T("api.linkFirstLearn");
-
-            string json = "";
-            RunOnUIThread(() =>
-            {
-                try { json = RunCaptureDialog(); }
-                catch (Exception ex) { _logger.Error(ex, $"[YGP] Erro no modo captura: {ex.Message}"); }
-            });
-
-            await Task.Yield();
-
-            var calls = ParseCapture(json);
-            AppendDiagnostic("===== CAPTURA (modo aprender): " + calls.Count + " chamada(s) =====");
-            foreach (var c in calls)
-            {
-                AppendDiagnostic($"CAPTURA {(c.Mutation ? "POST" : "GET")} {c.Proc} entrada={Trim(c.Input != null ? c.Input.ToString(Formatting.None) : "", 500)} HTTP {c.Status} resposta={Trim(c.Response, 600)}");
-            }
-
-            var summary = new StringBuilder();
-            summary.AppendLine(L.T("learn.calls", calls.Count));
-
-            // 1) busca no catálogo
-            string searchProc = null;
-            JToken searchTemplate = null;
-            foreach (var c in calls.Where(x => !x.Mutation && !x.Proc.StartsWith("REST ", StringComparison.Ordinal)))
-            {
-                if (!LooksLikeSearchCall(c) || IsUserScopedRoute(c.Proc)) continue;
-
-                var parsedObj = TryParse(c.Response) as JObject;
-                var res = parsedObj != null ? parsedObj["result"] : null;
-                JToken data = res != null ? res["data"] : null;
-                var dataObj = data as JObject;
-                if (dataObj != null && dataObj["json"] != null && dataObj.Count <= 2) data = dataObj["json"];
-
-                bool listShape = data is JArray;
-                var asObj = data as JObject;
-                if (!listShape && asObj != null) listShape = new[] { "games", "results", "items", "hits", "data" }.Any(n => asObj[n] is JArray);
-                if (!listShape) continue;
-
-                var candidates = ExtractCandidates(data);
-                if (candidates.Count == 0 || !candidates.Any(x => !string.IsNullOrEmpty(x.Id))) continue;
-
-                var template = BuildSearchTemplate(c.Input);
-                if (template == null) continue;
-
-                searchProc = c.Proc;
-                searchTemplate = template;
-            }
-
-            if (searchProc != null)
-            {
-                _settings.SearchProcedure = searchProc;
-                _settings.SearchInputTemplate = searchTemplate.ToString(Formatting.None);
-                _catalogSearchGaveUp = false;
-                summary.AppendLine(L.T("learn.searchOk", searchProc));
-            }
-            else
-            {
-                summary.AppendLine(L.T("learn.searchNone"));
-            }
-
-            // 2) edição de horas
-            CapturedCall update = null;
-            foreach (var c in calls.Where(x => x.Mutation && !x.Proc.StartsWith("REST ", StringComparison.Ordinal)))
-            {
-                if (c.Proc == "unverified.addGame") continue;
-                if (c.Status < 200 || c.Status >= 300) continue;
-
-                var obj = c.Input as JObject;
-                if (obj == null) continue;
-
-                bool hasPlaytime = obj.Properties().Any(p => p.Name.IndexOf("playtime", StringComparison.OrdinalIgnoreCase) >= 0 &&
-                                                              (p.Value.Type == JTokenType.Integer || p.Value.Type == JTokenType.Float));
-                bool hasGameId = obj.Properties().Any(p => p.Name.Equals("gameId", StringComparison.OrdinalIgnoreCase) ||
-                                                            p.Name.Equals("game_id", StringComparison.OrdinalIgnoreCase));
-                if (hasPlaytime && hasGameId) update = c;
-            }
-
-            if (update != null)
-            {
-                _settings.LearnedUpdateProcedure = update.Proc;
-                _settings.LearnedUpdateTemplate = update.Input.ToString(Formatting.None);
-                summary.AppendLine(L.T("learn.editOk", update.Proc));
-            }
-            else
-            {
-                var mutations = calls.Where(x => x.Mutation).Select(x => x.Proc).Distinct().ToList();
-                summary.AppendLine(L.T("learn.editNone") +
-                                   (mutations.Count > 0 ? L.T("learn.seenWrites", string.Join(", ", mutations.Take(6))) : ""));
-            }
-
-            NotifySettingsChanged();
-            summary.AppendLine(L.T("learn.details", DiagnosticsFilePath));
-            return summary.ToString().TrimEnd();
-        }
-
-        #endregion
 
         #region Busca de jogos
 
@@ -1763,7 +1476,7 @@ return out;";
         private static readonly HashSet<string> NoiseTokens = new HashSet<string>
         {
             "the", "a", "an", "s", "edition", "remastered", "remaster", "definitive", "complete", "deluxe", "ultimate",
-            "goty", "game", "preview", "early", "access", "demo", "playtest", "beta", "showcase", "lite", "founders",
+            "goty", "game", "preview", "early", "access", "demo", "playtest", "beta", "open", "showcase", "lite", "founders",
             "anniversary", "enhanced", "collection", "hd", "digital", "standard", "ea", "sports", "tom", "clancy",
             "marvel", "aberto", "do", "da", "de", "for", "windows", "pc", "bedrock", "java"
         };
@@ -1779,7 +1492,8 @@ return out;";
         {
             if (string.IsNullOrWhiteSpace(title)) return "";
             var t = RemoveDiacritics(title).ToLowerInvariant().Replace("&", " and ");
-            t = Regex.Replace(t, @"[^a-z0-9]+", " ").Trim();
+            t = Regex.Replace(t, @"[^a-z0-9]+", " ");
+            t = Regex.Replace(t, @"([a-z])([0-9])|([0-9])([a-z])", "$1$3 $2$4").Trim();
             var tokens = t.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
                           .Select(tok => RomanTokens.ContainsKey(tok) ? RomanTokens[tok] : tok);
             return string.Join(" ", tokens);
@@ -1821,6 +1535,7 @@ return out;";
             var fk = CompareKey(found);
             if (wk.Length == 0 || fk.Length == 0) return 0;
             if (wk == fk) return 95;
+            if (wk.Length >= 5 && wk.Replace(" ", "") == fk.Replace(" ", "")) return 90;
 
             var wt = wk.Split(' ');
             var ft = fk.Split(' ');
@@ -2091,14 +1806,6 @@ return out;";
                     _logger.Info($"[YGP] Jogo {gameId} gravado com {minutes}m em {targetPlatform} via {proc}.");
                     RememberWorkingProcedure(proc);
 
-                    if (!isAdd)
-                    {
-                        _settings.LearnedUpdateProcedure = proc;
-                        _settings.LearnedUpdateTemplate = current.ToString(Formatting.None);
-                        NotifySettingsChanged();
-                        AppendDiagnostic($"ROTA DE EDIÇÃO em uso: {proc} {current.ToString(Formatting.None)}");
-                    }
-
                     return new YgpSyncResult { Success = true, YgpGameId = gameId, TotalPlaytimeMinutes = minutes, StatusApplied = dates != null && !string.IsNullOrEmpty(dates.Status), RatingApplied = dates != null && dates.Rating.HasValue };
                 }
 
@@ -2126,9 +1833,6 @@ return out;";
 
                         var edited = await TryUpdateExistingAsync(gameId, targetPlatform, minutes, dates, false, attempts);
                         if (edited != null) return edited;
-
-                        var learned = await TryLearnedUpdateAsync(gameId, targetPlatform, minutes, attempts);
-                        if (learned != null) return learned;
                     }
                     else if (!isAdd)
                     {
@@ -2679,50 +2383,6 @@ return out;";
             return null;
         }
 
-        private JObject BuildLearnedPayload(string gameId, string platform, int minutes)
-        {
-            if (string.IsNullOrEmpty(_settings.LearnedUpdateTemplate)) return null;
-
-            JObject template;
-            try { template = JObject.Parse(_settings.LearnedUpdateTemplate); }
-            catch { return null; }
-
-            var clone = (JObject)template.DeepClone();
-            foreach (var prop in clone.Properties().ToList())
-            {
-                var n = prop.Name.ToLowerInvariant();
-                var isNumber = prop.Value.Type == JTokenType.Integer || prop.Value.Type == JTokenType.Float;
-
-                if (n == "gameid" || n == "game_id") clone[prop.Name] = gameId;
-                else if (n.Contains("playtime") && isNumber) clone[prop.Name] = minutes;
-                else if ((n == "platformplayed" || n == "platform") && prop.Value.Type == JTokenType.String) clone[prop.Name] = platform;
-            }
-            return clone;
-        }
-
-        /// <summary>Usa a rota de edição aprendida no modo captura (se houver). Retorna null se não houver ou se falhar.</summary>
-        private async Task<YgpSyncResult> TryLearnedUpdateAsync(string gameId, string platform, int minutes, List<string> attempts)
-        {
-            var proc = _settings.LearnedUpdateProcedure;
-            if (string.IsNullOrEmpty(proc)) return null;
-
-            var payload = BuildLearnedPayload(gameId, platform, minutes);
-            if (payload == null) return null;
-
-            var r = await TrpcAsync(proc, payload, true);
-            if (r.IsAuth) return AuthFailure();
-            if (r.Ok)
-            {
-                _logger.Info($"[YGP] Jogo {gameId} atualizado para {minutes}m via rota aprendida {proc}.");
-                return new YgpSyncResult { Success = true, YgpGameId = gameId, TotalPlaytimeMinutes = minutes };
-            }
-
-            attempts.Add(proc + " (aprendida): " + Trim(r.Message ?? r.Raw, 200));
-            AppendDiagnostic($"ESCRITA aprendida {proc} -> HTTP {r.Status} {r.Code}: {Trim(r.Raw, 600)}");
-            _logger.Warn($"[YGP] Rota aprendida {proc} recusada (HTTP {r.Status}, {r.Code}): {Trim(r.Raw, 400)}");
-            return null;
-        }
-
         private void RememberWorkingProcedure(string proc)
         {
             if (proc == "unverified.addGame") return;
@@ -2783,6 +2443,7 @@ return out;";
         /// </summary>
         public async Task<YgpSyncResult> SyncGameAsync(string gameName, string knownGameId, int totalSeconds, string platform, Func<string, bool> allowWrite = null, YgpPlayDates dates = null)
         {
+            gameName = Regex.Replace(gameName ?? "", @"[\r\n]+", " ").Trim();
             if (!IsAuthenticated())
             {
                 return AuthFailure();

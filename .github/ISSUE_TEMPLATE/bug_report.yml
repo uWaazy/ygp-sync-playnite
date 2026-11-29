@@ -13,8 +13,8 @@ body:
     id: plugin_version
     attributes:
       label: Plugin version
-      description: Playnite → Add-ons → Extensions → Your Gamer Profile Sync (Beta).
-      placeholder: "0.5.2-beta"
+      description: Playnite → Add-ons → Extensions → Your Gamer Profile Sync.
+      placeholder: "0.5.6"
     validations:
       required: true
   - type: input

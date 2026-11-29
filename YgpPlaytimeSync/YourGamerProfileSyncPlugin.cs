@@ -90,12 +90,24 @@ namespace YgpPlaytimeSync
         private Timer _syncKickTimer;
         private Timer _manualEditTimer;
         private readonly ConcurrentDictionary<Guid, byte> _manualEdits = new ConcurrentDictionary<Guid, byte>();
+        private readonly CancellationTokenSource _shutdownCts = new CancellationTokenSource();
+        private volatile string _activeSyncProgress = "";
+
+        public event Action SyncStateChanged;
+        public string ActiveSyncProgress => _activeSyncProgress;
+
+        private void RaiseSyncStateChanged()
+        {
+            var handler = SyncStateChanged;
+            if (handler != null) { try { handler(); } catch { } }
+        }
 
         public override void Dispose()
         {
             try
             {
                 _logger.Info("[YGP] Descarregando plugin...");
+                try { _shutdownCts.Cancel(); } catch { }
                 StopSyncTimer();
 
                 try { _syncKickTimer?.Dispose(); } catch { }
@@ -118,6 +130,7 @@ namespace YgpPlaytimeSync
 
                 _syncQueue?.Dispose();
                 _sessionTracker?.Dispose();
+                try { _shutdownCts.Dispose(); } catch { }
                 _isInitialized = false;
             }
             catch (Exception ex)
@@ -198,6 +211,7 @@ namespace YgpPlaytimeSync
                     _lastTrackedGameName = session.GameName;
                     _lastTrackedDurationSeconds = session.DurationSeconds;
 
+                    _sessionStorage.RemoveFailedForGame(game.Id.ToString());
                     _sessionStorage.PersistSession(session);
                     _syncQueue.Enqueue(session);
 
@@ -431,6 +445,7 @@ namespace YgpPlaytimeSync
 
         public override void OnApplicationStopped(OnApplicationStoppedEventArgs args)
         {
+            try { _shutdownCts.Cancel(); } catch { }
             _logger.Info("[YGP] Playnite encerrando.");
         }
 
@@ -445,11 +460,13 @@ namespace YgpPlaytimeSync
             bool completedOn = _gameOptions != null && _gameOptions.Get(first.Id.ToString()).SetCompletedAtLastPlayed;
             bool reopenOn = _gameOptions != null && (_gameOptions.Get(first.Id.ToString()).ReopenOnReplay ?? _settings.ReopenOnReplay);
 
-            var section = L.T("menu.section");
+            var rootSection = L.T("menu.root");
+            var datesSection = rootSection + "|" + L.T("menu.datesSection");
+            var supportSection = rootSection + "|" + L.T("menu.supportSection");
 
             yield return new GameMenuItem
             {
-                MenuSection = section,
+                MenuSection = rootSection,
                 Icon = icon,
                 Description = L.T("menu.syncGame"),
                 Action = a =>
@@ -461,7 +478,13 @@ namespace YgpPlaytimeSync
 
             yield return new GameMenuItem
             {
-                MenuSection = section,
+                MenuSection = rootSection,
+                Description = "-"
+            };
+
+            yield return new GameMenuItem
+            {
+                MenuSection = datesSection,
                 Icon = icon,
                 Description = (startOn ? "[X] " : "[   ] ") + L.T("menu.startDate"),
                 Action = a => ToggleStartDate(a.Games)
@@ -469,7 +492,7 @@ namespace YgpPlaytimeSync
 
             yield return new GameMenuItem
             {
-                MenuSection = section,
+                MenuSection = datesSection,
                 Icon = icon,
                 Description = (completedOn ? "[X] " : "[   ] ") + L.T("menu.completeDate"),
                 Action = a => ToggleCompletionDate(a.Games)
@@ -477,11 +500,62 @@ namespace YgpPlaytimeSync
 
             yield return new GameMenuItem
             {
-                MenuSection = section,
+                MenuSection = datesSection,
                 Icon = icon,
                 Description = (reopenOn ? "[X] " : "[   ] ") + L.T("menu.reopen"),
                 Action = a => ToggleReopen(a.Games)
             };
+
+            yield return new GameMenuItem
+            {
+                MenuSection = rootSection,
+                Description = "-"
+            };
+
+            yield return new GameMenuItem
+            {
+                MenuSection = supportSection,
+                Icon = icon,
+                Description = L.T("menu.openDataFolder"),
+                Action = a => OpenDataFolder()
+            };
+
+            yield return new GameMenuItem
+            {
+                MenuSection = supportSection,
+                Icon = icon,
+                Description = L.T("menu.openSite"),
+                Action = a => OpenYgpSite()
+            };
+        }
+
+        private void OpenDataFolder()
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(_dataPath)) return;
+                Directory.CreateDirectory(_dataPath);
+                System.Diagnostics.Process.Start("explorer.exe", _dataPath);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("[YGP] " + ex.Message);
+            }
+        }
+
+        private void OpenYgpSite()
+        {
+            try
+            {
+                var url = !string.IsNullOrWhiteSpace(_settings?.Username)
+                    ? "https://yourgamerprofile.com/u/" + Uri.EscapeDataString(_settings.Username.Trim())
+                    : "https://yourgamerprofile.com";
+                System.Diagnostics.Process.Start(url);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warn("[YGP] " + ex.Message);
+            }
         }
 
         public override IEnumerable<MainMenuItem> GetMainMenuItems(GetMainMenuItemsArgs args)
@@ -719,12 +793,14 @@ namespace YgpPlaytimeSync
             {
                 foreach (var game in PlayniteApi.Database.Games.ToList())
                 {
+                    if (!_settings.SyncUninstalledGames && !game.IsInstalled) continue;
                     if (game.Playtime < 60) continue;
                     if (IsIgnoredByName(game)) continue;
                     if (RecentlyPlayed(game)) continue;
                     if (_settings.IgnoreSoftware && IsLikelySoftware(game)) continue;
 
                     var idText = game.Id.ToString();
+                    if (_sessionStorage.HasNotFoundFailure(idText)) continue;
                     var last = GetLastPlayed(idText);
                     if (!AutoCompleteDue(last)) continue;
 
@@ -757,8 +833,10 @@ namespace YgpPlaytimeSync
             {
                 foreach (var game in PlayniteApi.Database.Games.ToList())
                 {
+                    if (!_settings.SyncUninstalledGames && !game.IsInstalled) continue;
                     if (game.Playtime < 60 || RecentlyPlayed(game)) continue;
                     var idText = game.Id.ToString();
+                    if (_sessionStorage != null && _sessionStorage.HasNotFoundFailure(idText)) continue;
                     var last = GetLastPlayed(idText);
                     if (!AutoCompleteDue(last)) continue;
                     var already = _gameOptions.Get(idText).AutoCompletedFor;
@@ -895,7 +973,7 @@ namespace YgpPlaytimeSync
         // "Ignorar aplicativos/software" está ligado), além da lista de nomes do usuário.
         private static readonly string[] KnownApps =
         {
-            "OCCT", "Wallpaper Engine", "MSI Afterburner", "HWiNFO", "CPU-Z", "GPU-Z", "FurMark", "AIDA64",
+            "OCCT", "Wallpaper Engine", "Beam Eye Tracker", "MSI Afterburner", "HWiNFO", "CPU-Z", "GPU-Z", "FurMark", "AIDA64",
             "Cinebench", "OBS Studio", "Blender", "Lossless Scaling", "Process Lasso"
         };
 
@@ -923,9 +1001,10 @@ namespace YgpPlaytimeSync
         }
 
         /// <summary>Motivo pelo qual o jogo NÃO deve ser enviado agora (null = pode enviar).</summary>
-        private string SkipReason(Game g)
+        private string SkipReason(Game g, bool allowUninstalled = false)
         {
             if (g == null) return L.T("skip.invalid");
+            if (!allowUninstalled && _settings != null && !_settings.SyncUninstalledGames && !g.IsInstalled) return L.T("skip.uninstalled");
             if (g.Playtime < 60) return L.T("skip.under1min");
             if (IsIgnoredByName(g)) return L.T("skip.ignoredList");
             if (_settings.IgnoreSoftware && IsLikelySoftware(g)) return L.T("skip.software");
@@ -1171,20 +1250,47 @@ namespace YgpPlaytimeSync
 
             PurgeIneligibleSessions();
             _sessionStorage.RequeueFailed();
-            var result = await _syncQueue.ProcessQueueAsync(_ygpProvider, int.MaxValue, null, default(CancellationToken), true);
+            SyncResult result;
+            try
+            {
+                result = await _syncQueue.ProcessQueueAsync(_ygpProvider, int.MaxValue, UpdateLiveProgress, _shutdownCts.Token, true);
+            }
+            finally
+            {
+                _activeSyncProgress = "";
+                RaiseSyncStateChanged();
+            }
             RecordResult(result);
+            RaiseSyncStateChanged();
             return result;
+        }
+
+        private void UpdateLiveProgress(int done, int total, string name)
+        {
+            var pct = total > 0 ? (int)Math.Round(done * 100.0 / total) : 0;
+            _activeSyncProgress = L.T("q.syncing", done, total, pct, name ?? "");
+            RaiseSyncStateChanged();
         }
 
         private async Task TrySyncNowAsync()
         {
             try
             {
-                if (!CanSyncInBackground()) return;
+                if (!CanSyncInBackground() || _shutdownCts.IsCancellationRequested) return;
 
                 PurgeIneligibleSessions();
-                var result = await _syncQueue.ProcessQueueAsync(_ygpProvider);
+                SyncResult result;
+                try
+                {
+                    result = await _syncQueue.ProcessQueueAsync(_ygpProvider, 10, UpdateLiveProgress, _shutdownCts.Token);
+                }
+                finally
+                {
+                    _activeSyncProgress = "";
+                    RaiseSyncStateChanged();
+                }
                 RecordResult(result);
+                RaiseSyncStateChanged();
                 NotifySynced(result);
 
                 // Havia outra sincronização rodando (jogo novo entrou na fila no meio): tenta de novo logo.
@@ -1254,6 +1360,7 @@ namespace YgpPlaytimeSync
         {
             var gameId = game.Id.ToString();
             var total = ToSeconds(game.Playtime);
+            _sessionStorage.RemoveFailedForGame(gameId);
             var existing = _sessionStorage.FindPendingByGame(gameId);
             var forceResend = _gameOptions != null && _gameOptions.Get(gameId).ForceResend;
 
@@ -1321,11 +1428,12 @@ namespace YgpPlaytimeSync
             // Aplica as regras: menos de 1 minuto, aplicativos, lista de ignorados, tempo que não aumentou e duplicados.
             var reasons = new Dictionary<string, int>();
             var eligible = new List<Game>();
+            bool allowUninstalled = games != null;
             foreach (var g in source)
             {
                 if (g.Playtime == 0) continue;
 
-                var reason = SkipReason(g);
+                var reason = SkipReason(g, allowUninstalled);
                 if (reason == null)
                 {
                     eligible.Add(g);
@@ -1674,14 +1782,6 @@ namespace YgpPlaytimeSync
         public string LastConnectionMessage => _ygpProvider?.LastConnectionMessage ?? "";
         public string LastSyncSummary => _lastSyncSummary;
         public string DataDirectory => _dataPath;
-
-        public async Task<string> LearnFromSiteAsync()
-        {
-            if (_ygpProvider == null) return L.T("err.notInit");
-            var text = await _ygpProvider.LearnFromSiteAsync();
-            PersistSettingsQuietly();
-            return text;
-        }
 
         public async Task<string> RunDiagnosticsAsync()
         {

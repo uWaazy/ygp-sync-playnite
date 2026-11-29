@@ -49,11 +49,6 @@ namespace YgpPlaytimeSync
         /// <summary>Chamado quando o modo "só preencher" preservou um status ou nota que o site já tinha.</summary>
         public Action OnSiteValueKept { get; set; }
 
-        public Task<string> LearnFromSiteAsync()
-        {
-            return _apiClient.LearnFromSiteAsync();
-        }
-
         public string DiagnosticsDirectory
         {
             get { return _apiClient.DiagnosticsDirectory; }
@@ -194,6 +189,7 @@ namespace YgpPlaytimeSync
                     if (!string.IsNullOrEmpty(mapping.YgpGameName) && !YgpApiClient.TitlesMatch(session.GameName, mapping.YgpGameName))
                     {
                         _logger.Warn($"[YGP] Mapeamento antigo descartado: '{session.GameName}' -> '{mapping.YgpGameName}'.");
+                        try { await _identityResolver.RemoveMappingAsync(session.PlayniteGameId); } catch { }
                     }
                     else
                     {

@@ -52,7 +52,11 @@ namespace YgpPlaytimeSync
                         var session = JsonConvert.DeserializeObject<GameSession>(json);
                         if (session != null)
                         {
-                            // Uma sessão que ficou "Syncing" quando o Playnite fechou volta para a fila.
+                            if (session.SyncStatus == SyncStatus.Ignored)
+                            {
+                                try { File.Delete(file); } catch { }
+                                continue;
+                            }
                             if (session.SyncStatus == SyncStatus.Syncing) session.SyncStatus = SyncStatus.Pending;
                             _pendingSessions[session.Id] = session;
                         }
@@ -62,6 +66,8 @@ namespace YgpPlaytimeSync
                         _logger.Warn($"Failed to load session file {file}: {ex.Message}");
                     }
                 }
+
+                DeduplicateFailedSessions();
 
                 // Load completed/synced sessions (arquivos com mais de 30 dias são apagados)
                 foreach (var file in Directory.GetFiles(_completedDir, "*.json"))
@@ -168,6 +174,12 @@ namespace YgpPlaytimeSync
             {
                 if (_pendingSessions.TryGetValue(session.Id, out var existing))
                 {
+                    if (session.SyncStatus == SyncStatus.Ignored)
+                    {
+                        DeleteSession(session.Id);
+                        return;
+                    }
+
                     existing.SyncStatus = session.SyncStatus;
                     existing.RetryCount = session.RetryCount;
                     existing.LastAttemptAtUtc = session.LastAttemptAtUtc;
@@ -224,11 +236,61 @@ namespace YgpPlaytimeSync
                 .FirstOrDefault();
         }
 
+        public bool HasNotFoundFailure(string playniteGameId)
+        {
+            if (string.IsNullOrEmpty(playniteGameId)) return false;
+            return _pendingSessions.Values.Any(s =>
+                s.SyncStatus == SyncStatus.Failed &&
+                s.PlayniteGameId == playniteGameId &&
+                !string.IsNullOrEmpty(s.LastError) &&
+                s.LastError.StartsWith("[NOTFOUND]", StringComparison.Ordinal));
+        }
+
+        public void DeleteSession(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            _pendingSessions.TryRemove(id, out _);
+            try
+            {
+                var file = Path.Combine(_sessionsDir, $"{id}.json");
+                if (File.Exists(file)) File.Delete(file);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug($"Failed to delete session file {id}: {ex.Message}");
+            }
+        }
+
+        public void RemoveFailedForGame(string playniteGameId)
+        {
+            if (string.IsNullOrEmpty(playniteGameId)) return;
+            var stale = _pendingSessions.Values
+                .Where(s => s.SyncStatus == SyncStatus.Failed && s.PlayniteGameId == playniteGameId)
+                .Select(s => s.Id)
+                .ToList();
+            foreach (var id in stale) DeleteSession(id);
+        }
+
+        private void DeduplicateFailedSessions()
+        {
+            var groups = _pendingSessions.Values
+                .Where(s => s.SyncStatus == SyncStatus.Failed && !string.IsNullOrEmpty(s.PlayniteGameId))
+                .GroupBy(s => s.PlayniteGameId)
+                .ToList();
+
+            foreach (var g in groups)
+            {
+                var extras = g.OrderByDescending(s => s.CreatedAtUtc).Skip(1).Select(s => s.Id).ToList();
+                foreach (var id in extras) DeleteSession(id);
+            }
+        }
+
         /// <summary>
         /// Recoloca na fila as sessões que falharam (usado no botão de envio manual).
         /// </summary>
         public int RequeueFailed()
         {
+            DeduplicateFailedSessions();
             int count = 0;
             foreach (var s in _pendingSessions.Values.Where(x => x.SyncStatus == SyncStatus.Failed).ToList())
             {
